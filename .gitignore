@@ -1,0 +1,5 @@
+.env
+*.log # Ignores all files ending in .log
+logs/ # Ignores the logs directory and everything inside it (at any depth)
+data/ # Ignores the data directory and everything inside it (at any depth)
+__pycache__/
