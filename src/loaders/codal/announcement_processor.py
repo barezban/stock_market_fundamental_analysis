@@ -1,8 +1,12 @@
 # src/loaders/codal/announcement_processor.py
 
 import re
-from config.constants import VALID_DATE_FIELDS
+import unicodedata
 
+from datetime import datetime
+
+from config.constants import VALID_DATE_FIELDS
+from config.constants import VERSION_SUFFIXES
 
 class AnnouncementProcessor:
 
@@ -10,21 +14,26 @@ class AnnouncementProcessor:
 
         self.api_client = api_client
 
-    def normalize_persian_text(self, text: str) -> str:
+    @staticmethod
+    def normalize_persian_text(text: str) -> str:
         """
         Normalize Persian text for reliable string comparison.
         """
 
         if not text:
             return ""
-
+        
         replacements = {
             "ي": "ی",
             "ك": "ک",
             "ۀ": "ه",
             "ة": "ه",
             "\u200c": " ",  # نیم‌فاصله
+            "\u200f": "",
+            "\u200e": "",
         }
+
+        text = unicodedata.normalize("NFC", text)
 
         for old, new in replacements.items():
             text = text.replace(old, new)
@@ -34,7 +43,136 @@ class AnnouncementProcessor:
 
         return text.strip()
 
-    def extract_company_name(self, title: str) -> str | None:
+    @staticmethod
+    def get_base_announcement_title(title):
+
+        title = AnnouncementProcessor.normalize_persian_text(title)
+
+        pattern = re.compile(
+            r"\s*\(\s*(?:"
+            + "|".join(
+                re.escape(suffix)
+                for suffix in VERSION_SUFFIXES
+            )
+            + r")\s*\)\s*$"
+        )
+
+        # Remove version suffixes repeatedly.
+        while True:
+
+            updated_title = pattern.sub("", title)
+
+            if updated_title == title:
+                break
+
+            title = updated_title.strip()
+
+        return title
+
+    @staticmethod
+    def get_announcement_datetime(announcement):
+
+        date = (
+            announcement.get("date_publish")
+            or announcement.get("date_send")
+        )
+
+        time = (
+            announcement.get("time_publish")
+            or announcement.get("time_send")
+            or "00:00:00"
+        )
+
+        if not date:
+            return None
+
+        try:
+
+            return datetime.strptime(
+                f"{date} {time}",
+                "%Y-%m-%d %H:%M:%S"
+            )
+
+        except ValueError:
+
+            return None
+
+    @staticmethod
+    def get_version_sort_key(announcement):
+
+        published_at = AnnouncementProcessor.get_announcement_datetime(
+            announcement
+        )
+
+        if published_at is None:
+            published_at = datetime.min
+
+        tracing_no = announcement.get(
+            "tracing_no",
+            ""
+        )
+
+        try:
+            tracing_no = int(tracing_no)
+        except (ValueError, TypeError):
+            tracing_no = 0
+
+        return published_at, tracing_no
+
+    @staticmethod
+    def filter_latest_announcements(announcements):
+
+        grouped = {}
+
+        for announcement in announcements:
+
+            symbol = AnnouncementProcessor.normalize_persian_text(
+                announcement.get("l18", "")
+            )
+
+            title = announcement.get("title", "")
+
+            base_title = AnnouncementProcessor.get_base_announcement_title(
+                title
+            )
+
+            # Announcements without a title cannot
+            # reliably be grouped with other records.
+            if not base_title:
+
+                key = (
+                    symbol,
+                    "__unknown__",
+                    announcement.get("tracing_no")
+                )
+
+            else:
+
+                key = (
+                    symbol,
+                    base_title
+                )
+
+            if key not in grouped:
+
+                grouped[key] = announcement
+
+            else:
+
+                current = grouped[key]
+
+                if (
+                    AnnouncementProcessor.get_version_sort_key(announcement)
+                    >
+                    AnnouncementProcessor.get_version_sort_key(current)
+                ):
+
+                    grouped[key] = announcement
+
+        return list(grouped.values())
+
+    @staticmethod
+    def extract_company_name(title: str) -> str | None:
         """
         Extract company name appearing after the word 'شرکت'
         in an announcement title.
@@ -52,37 +190,7 @@ class AnnouncementProcessor:
 
         company_name = match.group(1).strip()
 
-        return self.normalize_persian_text(company_name)
-
-    def is_parent_company_announcement(
-        self,
-        announcement: dict,
-        parent_company_name: str,
-    ) -> bool:
-        """
-        Keep announcements that belong to the parent company.
-
-        If the title contains 'شرکت', extract the company name
-        and compare it with the parent company name.
-        """
-
-        title = announcement.get("title", "")
-
-        # اگر عنوان فاقد کلمه شرکت باشد، اطلاعیه پذیرفته می‌شود.
-        if "شرکت" not in title:
-            return True
-
-        extracted_name = self.extract_company_name(title)
-
-        # در صورت عدم امکان استخراج نام، اطلاعیه پذیرفته نمی‌شود.
-        if not extracted_name:
-            return False
-
-        normalized_parent_name = self.normalize_persian_text(
-            parent_company_name
-        )
-
-        return extracted_name == normalized_parent_name
+        return AnnouncementProcessor.normalize_persian_text(company_name)
 
     def fetch_all(
         self,
@@ -123,7 +231,6 @@ class AnnouncementProcessor:
                 )
 
             if total_pages is None:
-
                 total_pages = int(
                     result.get("count_page") or 1
                 )
@@ -135,7 +242,7 @@ class AnnouncementProcessor:
 
             page += 1
 
-        # Remove duplicate announcements by tracing number.
+        # Step 1: Remove duplicate announcements by tracing number.
         unique_announcements = {}
         announcements_without_id = []
 
@@ -148,21 +255,24 @@ class AnnouncementProcessor:
             else:
                 announcements_without_id.append(item)
 
-        uni_announcements = list(unique_announcements.values()) + announcements_without_id
+        announcements = (
+            list(unique_announcements.values()) 
+            + announcements_without_id
+        )
         
-        # Excluding the sibdiniaries from tha main company
+        # Step2: Excluding the sibdiniaries from tha main company
         filtered_announcements = []
-
-        for announcement in uni_announcements:
-
-            parent_company = announcement.get("l30")
-
-            if self.is_parent_company_announcement(
-                announcement=announcement,
-                parent_company_name="",
-            ):
+        for announcement in announcements:
+            if "شرکت" not in announcement.get("title", ""):
                 filtered_announcements.append(announcement)
+
+        announcements = filtered_announcements
         
-        return filtered_announcements
+        # Step 3: Keep only the latest version.
+        announcements = AnnouncementProcessor.filter_latest_announcements(
+            announcements
+        )
+        
+        return announcements
 
 

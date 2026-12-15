@@ -17,7 +17,7 @@ CODAL_DOCUMENT_TYPES = {
     },
 
     "egm_decisions": {
-        "title": "خلاصه تصمیمات مجمع عمومی فوق‌العاده",
+        "title": "خلاصه تصمیمات مجمع عمومی فوق‌",
         "description": "Extraordinary General Meeting Decisions"
     }
 }
