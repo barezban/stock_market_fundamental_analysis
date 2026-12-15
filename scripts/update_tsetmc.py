@@ -1,3 +1,4 @@
+
 """Download and store the latest TSETMC all-symbol snapshot."""
 
 from __future__ import annotations
@@ -6,7 +7,6 @@ import argparse
 import logging
 import sys
 
-from config.logging_config import setup_logger
 from src.loaders.exceptions import LoaderError
 from src.loaders.tsetmc import TsetmcLoader
 
@@ -32,7 +32,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = build_parser().parse_args()
 
-    logger = setup_logger(level=logging.INFO)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+    logger = logging.getLogger("TSETMC")
 
     try:
         loader = TsetmcLoader()
