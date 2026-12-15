@@ -27,3 +27,9 @@ VALID_DATE_FIELDS = {
     "date_publish",
     "date_title"
 }
+
+VERSION_SUFFIXES = {
+    "اصلاحیه",
+    "حسابرسی نشده",
+    "حسابرسی شده",
+}
