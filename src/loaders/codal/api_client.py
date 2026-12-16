@@ -28,6 +28,8 @@ class CodalAPIClient:
             REQUEST_HEADERS
         )
 
+        self.stats = stats
+
 
     def get_announcements(
         self,
@@ -60,6 +62,9 @@ class CodalAPIClient:
         for attempt in range(MAX_RETRIES):
 
             try:
+
+                if self.stats:
+                    self.stats.api_requests_attempted += 1
 
                 response = self.session.get(
                     CODAL_API_BASE_URL,
@@ -108,6 +113,10 @@ class CodalAPIClient:
                         page
                     )
 
+                    if self.stats:
+                        self.stats.api_requests_failed += 1
+                        self.stats.api_errors += 1
+
                     raise
 
             except requests.HTTPError as error:
@@ -130,6 +139,10 @@ class CodalAPIClient:
                         status_code
                     )
 
+                    if self.stats:
+                        self.stats.api_requests_failed += 1
+                        self.stats.api_errors += 1
+
                     raise
 
                 if attempt == MAX_RETRIES - 1:
@@ -142,6 +155,10 @@ class CodalAPIClient:
                         status_code
                     )
 
+                    if self.stats:
+                        self.stats.api_requests_failed += 1
+                        self.stats.api_errors += 1
+
                     raise
 
             except (ValueError, RuntimeError):
@@ -152,6 +169,10 @@ class CodalAPIClient:
                     symbol,
                     page
                 )
+
+                if self.stats:
+                    self.stats.api_requests_failed += 1
+                    self.stats.api_errors += 1
 
                 raise
 

@@ -13,6 +13,9 @@ from config.settings import (
     RETRY_BACKOFF
 )
 
+from config.logging_config import get_logger
+
+logger = get_logger("codal")
 
 class DocumentDownloader:
 
@@ -21,9 +24,10 @@ class DocumentDownloader:
         "link_excel": "xlsx"
     }
 
-    def __init__(self):
+    def __init__(self, stats=None):
 
         self.session = requests.Session()
+        self.stats = stats
 
         self.session.headers.update({
             "User-Agent": "iran_stock_ai/1.0"
@@ -44,6 +48,9 @@ class DocumentDownloader:
             return output_path
 
         for attempt in range(MAX_RETRIES):
+
+            if self.stats:
+                self.stats.file_download_attempts += 1
 
             temp_path = output_path.with_name(
                 output_path.name + ".part"
@@ -82,23 +89,53 @@ class DocumentDownloader:
 
                 temp_path.replace(output_path)
 
+                if self.stats:
+                    self.stats.files_downloaded += 1
+
                 return output_path
 
-            except (
-                requests.RequestException,
-                OSError,
-                ValueError
-            ):
+            except requests.RequestException:
+                if self.stats:
+                    self.stats.file_download_failures += 1
+                    self.stats.download_errors += 1
 
                 if temp_path.exists():
                     temp_path.unlink()
 
                 if attempt == MAX_RETRIES - 1:
+                    logger.exception("Document download failed after retries.")
                     raise
 
-                time.sleep(
-                    RETRY_BACKOFF * (attempt + 1)
-                )
+                time.sleep(RETRY_BACKOFF * (attempt + 1))
+
+            except OSError:
+                if self.stats:
+                    self.stats.file_download_failures += 1
+                    self.stats.storage_errors += 1
+
+                if temp_path.exists():
+                    temp_path.unlink()
+
+                if attempt == MAX_RETRIES - 1:
+                    logger.exception("Failed to write downloaded document.")
+                    raise
+
+                time.sleep(RETRY_BACKOFF * (attempt + 1))
+
+            except ValueError:
+                if self.stats:
+                    self.stats.file_download_failures += 1
+                    self.stats.download_errors += 1
+
+                if temp_path.exists():
+                    temp_path.unlink()
+
+                if attempt == MAX_RETRIES - 1:
+                    logger.exception("Downloaded document validation failed.")
+                    raise
+
+                time.sleep(RETRY_BACKOFF * (attempt + 1))
+
 
     def download_announcement(
         self,
@@ -117,12 +154,26 @@ class DocumentDownloader:
             if not url:
                 continue
 
-            output_path = storage.get_file_path(
-                symbol=symbol,
-                document_type=document_type,
-                announcement=announcement,
-                extension=extension
-            )
+            try:
+                output_path = storage.get_file_path(
+                    symbol=symbol,
+                    document_type=document_type,
+                    announcement=announcement,
+                    extension=extension
+                )
+            except (OSError, ValueError):
+                if self.stats:
+                    self.stats.storage_errors += 1
+
+                logger.exception(
+                    "Failed to prepare document storage path. "
+                    "Symbol: %s | Document type: %s | Extension: %s",
+                    symbol,
+                    document_type,
+                    extension,
+                )
+                
+                raise
 
             downloaded_files[field] = self.download(
                 url=url,

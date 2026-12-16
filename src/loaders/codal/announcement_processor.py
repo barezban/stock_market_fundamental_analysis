@@ -230,6 +230,9 @@ class AnnouncementProcessor:
                     "API data field must be a list."
                 )
 
+            if hasattr(self.api_client, "stats") and self.api_client.stats:
+                self.api_client.stats.announcements_received += len(data)
+
             if total_pages is None:
                 total_pages = int(
                     result.get("count_page") or 1

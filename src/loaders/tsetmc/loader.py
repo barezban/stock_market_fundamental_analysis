@@ -12,6 +12,11 @@ from .client import TsetmcClient, TsetmcClientConfig
 from .models import TsetmcSnapshot
 from .storage import TsetmcSnapshotStorage
 
+from config.logging_config import get_logger
+from src.loaders.operation_stats import IngestionStats
+
+logger = get_logger("tsetmc")
+
 
 @dataclass(frozen=True, slots=True)
 class TsetmcLoadResult:
@@ -34,6 +39,12 @@ class TsetmcLoader:
         client: TsetmcClient | None = None,
         raw_data_dir: Path | None = None,
     ) -> None:
+
+        self.stats = IngestionStats(
+            source="TSETMC",
+            logger=logger,
+        )
+        
         self.client = client or TsetmcClient(
             TsetmcClientConfig.from_env()
         )
@@ -51,15 +62,49 @@ class TsetmcLoader:
         *,
         symbol_type: str | int | None = None,
     ) -> TsetmcLoadResult:
-        """Fetch all symbols and persist the raw API response."""
+        """Fetch and persist TSETMC all-symbol snapshots."""
 
-        snapshot = self.client.fetch_all_symbols(
-            symbol_type=symbol_type
-        )
+        self.stats.start(symbol_type=symbol_type)
 
-        snapshot_path = self.storage.save(snapshot)
+        status = "FAILED"
 
-        return TsetmcLoadResult(
-            snapshot=snapshot,
-            snapshot_path=snapshot_path,
-        )
+        try:
+            self.stats.api_requests_attempted += 1
+
+            try:
+                snapshot = self.client.fetch_all_symbols(
+                    symbol_type=symbol_type
+                )
+
+                self.stats.api_requests_successful += 1
+
+            except Exception:
+                self.stats.api_requests_failed += 1
+                self.stats.api_errors += 1
+                raise
+
+            self.stats.records_received = snapshot.record_count
+
+            try:
+                snapshot_path = self.storage.save(snapshot)
+
+            except Exception:
+                self.stats.storage_errors += 1
+
+                logger.exception(
+                    "Failed to save TSETMC snapshot."
+                )
+                raise
+
+            status = "SUCCESS"
+
+            return TsetmcLoadResult(
+                snapshot=snapshot,
+                snapshot_path=snapshot_path,
+            )
+
+        finally:
+            self.stats.finish(
+                status=status,
+                symbol_type=symbol_type,
+            )
