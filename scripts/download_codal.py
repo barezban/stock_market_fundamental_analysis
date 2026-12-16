@@ -67,12 +67,12 @@ def main():
                 date_field=args.date_field
             )
 
-        logger.info(
-            "Codal download completed. "
-            "Symbol: %s | Results: %s",
-            args.symbol,
-            results
-        )
+        # logger.info(
+        #     "Codal download completed. "
+        #     "Symbol: %s | Results: %s",
+        #     args.symbol,
+        #     results
+        # )
 
         print("\nDownload Summary:")
 
