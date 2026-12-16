@@ -42,6 +42,8 @@ class IngestionStats:
         )
 
     def finish(self, status: str, **context) -> None:
+        """Finish ingestion and return an operation summary."""
+
         finished_at = datetime.now(UTC)
 
         duration = (
@@ -50,34 +52,34 @@ class IngestionStats:
             else 0.0
         )
 
+        summary = {
+            "source": self.source,
+            "status": status,
+            "started_at": (
+                self.started_at.isoformat()
+                if self.started_at is not None
+                else None
+            ),
+            "finished_at": finished_at.isoformat(),
+            "duration_seconds": round(duration, 3),
+            "api_requests_attempted": self.api_requests_attempted,
+            "api_requests_successful": self.api_requests_successful,
+            "api_requests_failed": self.api_requests_failed,
+            "announcements_received": self.announcements_received,
+            "records_received": self.records_received,
+            "files_downloaded": self.files_downloaded,
+            "file_download_attempts": self.file_download_attempts,
+            "file_download_failures": self.file_download_failures,
+            "api_errors": self.api_errors,
+            "download_errors": self.download_errors,
+            "processing_errors": self.processing_errors,
+            "storage_errors": self.storage_errors,
+            "context": context,
+        }
+
         self.logger.info(
-            "Ingestion finished. "
-            "Source: %s | Status: %s | "
-            "Started at: %s | Finished at: %s | "
-            "Duration: %.3f seconds | "
-            "API attempted: %s | API successful: %s | API failed: %s | "
-            "Announcements: %s | Records: %s | "
-            "Files downloaded: %s | Download attempts: %s | "
-            "Download failures: %s | "
-            "API errors: %s | Download errors: %s | "
-            "Processing errors: %s | Storage errors: %s | "
-            "Context: %s",
-            self.source,
-            status,
-            self.started_at.isoformat() if self.started_at else None,
-            finished_at.isoformat(),
-            duration,
-            self.api_requests_attempted,
-            self.api_requests_successful,
-            self.api_requests_failed,
-            self.announcements_received,
-            self.records_received,
-            self.files_downloaded,
-            self.file_download_attempts,
-            self.file_download_failures,
-            self.api_errors,
-            self.download_errors,
-            self.processing_errors,
-            self.storage_errors,
-            context,
+            "Ingestion finished. Summary: %s",
+            summary,
         )
+
+        return summary
