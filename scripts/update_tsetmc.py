@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import argparse
-import logging
 import sys
+
+from config.logging_config import get_logger
 
 from src.loaders.exceptions import LoaderError
 from src.loaders.tsetmc import TsetmcLoader
 
+logger = get_logger("tsetmc")
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -32,14 +34,6 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = build_parser().parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
-
-    logger = logging.getLogger("TSETMC")
-
     try:
         loader = TsetmcLoader()
 
@@ -57,13 +51,19 @@ def main() -> int:
         return 0
 
     except LoaderError:
-        logger.exception("TSETMC data ingestion failed.")
+
+        logger.exception(
+            "TSETMC data ingestion failed."
+        
+        )
         return 1
 
     except Exception:
+
         logger.exception(
             "Unexpected error during TSETMC data ingestion."
         )
+        
         return 1
 
 

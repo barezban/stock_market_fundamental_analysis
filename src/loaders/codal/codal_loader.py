@@ -6,7 +6,9 @@ from src.loaders.codal.api_client import CodalAPIClient
 from src.loaders.codal.announcement_processor import AnnouncementProcessor
 from src.loaders.codal.document_downloader import DocumentDownloader
 from src.loaders.codal.storage import CodalStorage
+from config.logging_config import get_logger
 
+logger = get_logger("codal")
 
 class CodalLoader:
 
@@ -87,11 +89,13 @@ class CodalLoader:
                 except Exception as error:
 
                     failed_count += 1
-
-                    print(
-                        "Announcement processing failed:",
-                        announcement.get("tracing_no"),
-                        str(error)
+                    
+                    logger.exception(
+                        "Announcement processing failed. "
+                        "Symbol: %s | Document type: %s | Tracing number: %s",
+                        symbol,
+                        document_type,
+                        announcement.get("tracing_no")
                     )
 
             results[document_type] = {

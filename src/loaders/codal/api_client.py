@@ -3,6 +3,10 @@
 import requests
 import time
 
+from config.logging_config import get_logger
+
+logger = get_logger("codal")
+
 from config.settings import (
     BRSAPI_KEY,
     CODAL_API_BASE_URL,
@@ -23,6 +27,7 @@ class CodalAPIClient:
         self.session.headers.update(
             REQUEST_HEADERS
         )
+
 
     def get_announcements(
         self,
@@ -46,7 +51,11 @@ class CodalAPIClient:
             "page": str(page)
         }
 
-        params = {key: value for key, value in params.items() if value != ""}
+        params = {
+            key: value
+            for key, value in params.items()
+            if value != ""
+        }
 
         for attempt in range(MAX_RETRIES):
 
@@ -61,31 +70,14 @@ class CodalAPIClient:
                     )
                 )
 
-                # Print HTTP status
-                print("HTTP Status:", response.status_code)
+                response.raise_for_status()
 
-                # Try to parse JSON response
                 try:
                     result = response.json()
 
                 except ValueError:
-                    print("Invalid JSON response:")
-                    print(response.text[:2000])
-                    response.raise_for_status()
                     raise
 
-                
-                # Handle unsuccessful HTTP response
-                if not response.ok:
-
-                    print("API Response:")
-                    print({
-                        k: v for k, v in result.items()
-                        if k not in ("account",)
-                    } if isinstance(result, dict) else result)
-
-                    response.raise_for_status()
-                
                 if not isinstance(result, dict):
                     raise ValueError(
                         "Invalid API response structure."
@@ -108,6 +100,14 @@ class CodalAPIClient:
             ):
 
                 if attempt == MAX_RETRIES - 1:
+
+                    logger.exception(
+                        "Codal connection failed after retries. "
+                        "Symbol: %s | Page: %s",
+                        symbol,
+                        page
+                    )
+
                     raise
 
             except requests.HTTPError as error:
@@ -121,19 +121,55 @@ class CodalAPIClient:
                 if status_code not in (
                     429, 500, 502, 503, 504
                 ):
+
+                    logger.exception(
+                        "Codal HTTP request failed. "
+                        "Symbol: %s | Page: %s | HTTP: %s",
+                        symbol,
+                        page,
+                        status_code
+                    )
+
                     raise
 
                 if attempt == MAX_RETRIES - 1:
+
+                    logger.exception(
+                        "Codal HTTP request failed after retries. "
+                        "Symbol: %s | Page: %s | HTTP: %s",
+                        symbol,
+                        page,
+                        status_code
+                    )
+
                     raise
 
-            except ValueError:
-                # Invalid JSON should not be retried blindly.
+            except (ValueError, RuntimeError):
+
+                logger.exception(
+                    "Codal API response validation failed. "
+                    "Symbol: %s | Page: %s",
+                    symbol,
+                    page
+                )
+
                 raise
+
+            if attempt < MAX_RETRIES - 1:
+
+                logger.warning(
+                    "Retrying Codal request. "
+                    "Symbol: %s | Page: %s | Attempt: %s/%s",
+                    symbol,
+                    page,
+                    attempt + 1,
+                    MAX_RETRIES
+                )
 
             time.sleep(
                 RETRY_BACKOFF * (attempt + 1)
             )
-
+    
     def close(self):
 
         self.session.close()

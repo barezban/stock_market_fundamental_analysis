@@ -5,6 +5,9 @@ import json
 
 from src.loaders.codal.codal_loader import CodalLoader
 
+from config.logging_config import get_logger
+
+logger = get_logger("codal")
 
 def main():
 
@@ -52,25 +55,43 @@ def main():
 
     args = parser.parse_args()
 
-    with CodalLoader() as loader:
+    try:
 
-        results = loader.download(
-            symbol=args.symbol,
-            document_types=args.document_types,
-            date_start=args.date_start,
-            date_end=args.date_end,
-            date_field=args.date_field
+        with CodalLoader() as loader:
+
+            results = loader.download(
+                symbol=args.symbol,
+                document_types=args.document_types,
+                date_start=args.date_start,
+                date_end=args.date_end,
+                date_field=args.date_field
+            )
+
+        logger.info(
+            "Codal download completed. "
+            "Symbol: %s | Results: %s",
+            args.symbol,
+            results
         )
 
-    print("\nDownload Summary:")
+        print("\nDownload Summary:")
 
-    print(
-        json.dumps(
-            results,
-            ensure_ascii=False,
-            indent=4
+        print(
+            json.dumps(
+                results,
+                ensure_ascii=False,
+                indent=4
+            )
         )
-    )
+
+    except Exception:
+
+        logger.exception(
+            "Codal data ingestion failed. Symbol: %s",
+            args.symbol
+        )
+
+        raise
 
 
 if __name__ == "__main__":

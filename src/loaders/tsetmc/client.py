@@ -16,6 +16,10 @@ from src.loaders.exceptions import (
 
 from .models import TsetmcSnapshot
 
+from config.logging_config import get_logger
+
+logger = get_logger("tsetmc")
+
 
 TSETMC_API_BASE_URL = (
     "https://api.brsapi.ir/Tsetmc/AllSymbols.php"
@@ -120,24 +124,47 @@ class TsetmcClient:
 
         except requests.RequestException as exc:
             # Do not include request parameters or the API key in errors.
+            logger.exception(
+                "TSETMC HTTP request failed."
+            )
+                
             raise SourceAccessError(
                 "Failed to retrieve TSETMC all-symbol data."
             ) from exc
 
         try:
             payload: Any = response.json()
+
         except ValueError as exc:
+
+            logger.exception(
+                "TSETMC returned invalid JSON response."
+            )
+
             raise SourceAccessError(
                 "BrsApi returned an invalid JSON response."
             ) from exc
 
         if not isinstance(payload, list):
+
+            logger.error(
+                "Unexpected TSETMC response schema. "
+                "Expected JSON list, received: %s",
+                type(payload).__name__
+            )
+
             raise SourceAccessError(
                 "Unexpected BrsApi response schema: "
                 "expected a JSON list."
             )
 
         if any(not isinstance(item, dict) for item in payload):
+
+            logger.error(
+                "Invalid TSETMC response: "
+                "one or more symbol records are not JSON objects."
+            )
+            
             raise SourceAccessError(
                 "Unexpected BrsApi response: "
                 "each symbol record must be a JSON object."
