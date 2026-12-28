@@ -8,7 +8,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 ENV_FILE = PROJECT_ROOT / ".env"
 
-load_dotenv(ENV_FILE, override=True)
+load_dotenv(ENV_FILE, override=False)
 
 BRSAPI_KEY = os.getenv("BRSAPI_KEY")
 

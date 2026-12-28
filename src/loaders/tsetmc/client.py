@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from config.settings import BRSAPI_KEY
+
 import requests
 
 from src.loaders.exceptions import (
@@ -85,14 +87,12 @@ class TsetmcClientConfig:
     def from_env(cls) -> "TsetmcClientConfig":
         """Create configuration from environment variables."""
         
-        api_key = os.getenv("BRSAPI_KEY")
-
-        if not api_key:
+        if not BRSAPI_KEY:
             raise LoaderConfigurationError(
                 "Environment variable BRSAPI_KEY is not set."
             )
 
-        return cls(api_key=api_key)
+        return cls(api_key=BRSAPI_KEY)
 
 
 class TsetmcClient:

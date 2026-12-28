@@ -103,12 +103,24 @@ def report_progress(
 def main() -> int:
     args = build_parser().parse_args()
 
+    print(
+        "[TSETMC] Starting data ingestion...",
+        flush=True,
+    )
+
     try:
         loader = TsetmcLoader()
 
         result = loader.load(
             symbol_type=args.symbol_type,
             progress_callback=report_progress,
+        )
+
+        print(
+            f"[TSETMC] Ingestion completed successfully. "
+            f"Records: {result.record_count:,} | "
+            f"Snapshot: {result.snapshot_path}",
+            flush=True,
         )
 
         logger.info(
@@ -120,18 +132,42 @@ def main() -> int:
 
         return 0
 
-    except LoaderError:
+    except LoaderError as exc:
 
         logger.exception(
             "TSETMC data ingestion failed."
         
         )
+
+        print(
+            f"\n[TSETMC] ERROR: {type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        print(
+            "[TSETMC] See logs/tsetmc.log for details.",
+            file=sys.stderr,
+            flush=True,
+        )
+
         return 1
 
-    except Exception:
+    except Exception as exc:
 
         logger.exception(
             "Unexpected error during TSETMC data ingestion."
+        )
+
+        print(
+            f"\n[TSETMC] UNEXPECTED ERROR: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        print(
+            "[TSETMC] See logs/tsetmc.log for details.",
+            file=sys.stderr,
+            flush=True,
         )
         
         return 1
