@@ -8,7 +8,7 @@ from pathlib import Path
 
 from config.paths import RAW_DATA_DIR
 
-from .client import TsetmcClient, TsetmcClientConfig
+from .client import TsetmcClient, TsetmcClientConfig, ProgressCallback
 from .models import TsetmcSnapshot
 from .storage import TsetmcSnapshotStorage
 
@@ -61,6 +61,7 @@ class TsetmcLoader:
         self,
         *,
         symbol_type: str | int | None = None,
+        progress_callback: ProgressCallback | None = None,
     ) -> TsetmcLoadResult:
         """Fetch and persist TSETMC all-symbol snapshots."""
 
@@ -73,7 +74,8 @@ class TsetmcLoader:
 
             try:
                 snapshot = self.client.fetch_all_symbols(
-                    symbol_type=symbol_type
+                    symbol_type=symbol_type,
+                    progress_callback=progress_callback,
                 )
 
                 self.stats.api_requests_successful += 1
@@ -85,16 +87,40 @@ class TsetmcLoader:
 
             self.stats.records_received = snapshot.record_count
 
+            if progress_callback is not None:
+                progress_callback(
+                    "storage_started",
+                    {
+                        "record_count": snapshot.record_count,
+                    },
+                )
+
             try:
                 snapshot_path = self.storage.save(snapshot)
 
             except Exception:
                 self.stats.storage_errors += 1
 
+                if progress_callback is not None:
+                    progress_callback(
+                        "storage_failed",
+                        {
+                            "error_type": type(exc).__name__,
+                        },
+                    )
+
                 logger.exception(
                     "Failed to save TSETMC snapshot."
                 )
                 raise
+
+            if progress_callback is not None:
+                progress_callback(
+                    "storage_completed",
+                    {
+                        "snapshot_path": str(snapshot_path),
+                    },
+                )
 
             status = "SUCCESS"
 

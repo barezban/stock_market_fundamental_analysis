@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import Any
 
 from config.logging_config import get_logger
 
@@ -31,6 +32,74 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def report_progress(
+    event: str,
+    details: dict[str, Any],
+) -> None:
+    """Display TSETMC ingestion progress in the terminal."""
+
+    if event == "request_started":
+        print(
+            f"[TSETMC] Sending API request "
+            f"(Attempt: {details['attempt']})...",
+            flush=True,
+        )
+
+    elif event == "response_received":
+        print(
+            f"[TSETMC] HTTP response received. "
+            f"Status: {details['status_code']}",
+            flush=True,
+        )
+
+    elif event == "data_chunk_received":
+        received_mb = (
+            details["received_bytes"] / (1024 * 1024)
+        )
+
+        print(
+            f"\r[TSETMC] Receiving data: "
+            f"{received_mb:.2f} MB",
+            end="",
+            flush=True,
+        )
+
+    elif event == "json_parsed":
+        print(
+            f"\n[TSETMC] JSON processing completed. "
+            f"Records: {details['record_count']:,} | "
+            f"Received: "
+            f"{details['received_bytes'] / (1024 * 1024):.2f} MB",
+            flush=True,
+        )
+
+    elif event == "request_failed":
+        print(
+            f"\n[TSETMC] API request failed. "
+            f"Error type: {details['error_type']}",
+            flush=True,
+        )
+
+    elif event == "storage_started":
+        print(
+            f"[TSETMC] Saving snapshot "
+            f"({details['record_count']:,} records)...",
+            flush=True,
+        )
+
+    elif event == "storage_completed":
+        print(
+            "[TSETMC] Snapshot saved successfully.",
+            flush=True,
+        )
+
+    elif event == "storage_failed":
+        print(
+            f"[TSETMC] Snapshot storage failed. "
+            f"Error type: {details['error_type']}",
+            flush=True,
+        )
+
 def main() -> int:
     args = build_parser().parse_args()
 
@@ -38,7 +107,8 @@ def main() -> int:
         loader = TsetmcLoader()
 
         result = loader.load(
-            symbol_type=args.symbol_type
+            symbol_type=args.symbol_type,
+            progress_callback=report_progress,
         )
 
         logger.info(

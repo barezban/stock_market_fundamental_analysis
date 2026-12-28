@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -26,6 +28,7 @@ TSETMC_API_BASE_URL = (
 )
 
 DEFAULT_TIMEOUT = (10, 30)
+DEFAULT_CHUNK_SIZE = 64 * 1024
 
 DEFAULT_HEADERS = {
     "User-Agent": (
@@ -36,6 +39,20 @@ DEFAULT_HEADERS = {
     "Accept": "application/json, text/plain, */*",
 }
 
+ProgressCallback = Callable[
+    [str, dict[str, Any]],
+    None,
+]
+
+def _report_progress(
+    callback: ProgressCallback | None,
+    event: str,
+    **details: Any,
+) -> None:
+    """Report an optional ingestion progress event."""
+
+    if callback is not None:
+        callback(event, details)
 
 @dataclass(frozen=True, slots=True)
 class TsetmcClientConfig:
@@ -67,6 +84,7 @@ class TsetmcClientConfig:
     @classmethod
     def from_env(cls) -> "TsetmcClientConfig":
         """Create configuration from environment variables."""
+        
         api_key = os.getenv("BRSAPI_KEY")
 
         if not api_key:
@@ -92,6 +110,7 @@ class TsetmcClient:
         self,
         *,
         symbol_type: str | int | None = None,
+        progress_callback: ProgressCallback | None = None,
     ) -> TsetmcSnapshot:
         """Fetch all available symbols.
 
@@ -113,24 +132,68 @@ class TsetmcClient:
         if symbol_type is not None:
             params["type"] = symbol_type
 
+        _report_progress(
+            progress_callback,
+            "request_started",
+            attempt=1,
+        )
+
+        response = None
+        chunks: list[bytes] = []
+        received_bytes = 0
+        
         try:
             response = self.session.get(
                 self.config.base_url,
                 params=params,
                 headers=DEFAULT_HEADERS,
                 timeout=self.config.timeout,
+                stream=True,
             )
             response.raise_for_status()
+
+            _report_progress(
+                progress_callback,
+                "response_received",
+                status_code=response.status_code,
+            )
+
+            for chunk in response.iter_content(
+                chunk_size=DEFAULT_CHUNK_SIZE
+            ):
+                if not chunk:
+                    continue
+
+                chunks.append(chunk)
+                received_bytes += len(chunk)
+
+                _report_progress(
+                    progress_callback,
+                    "data_chunk_received",
+                    received_bytes=received_bytes,
+                )
 
         except requests.RequestException as exc:
             # Do not include request parameters or the API key in errors.
             logger.exception(
                 "TSETMC HTTP request failed."
             )
+
+            _report_progress(
+                progress_callback,
+                "request_failed",
+                error_type=type(exc).__name__,
+            )
                 
             raise SourceAccessError(
                 "Failed to retrieve TSETMC all-symbol data."
             ) from exc
+
+        finally:
+            if response is not None:
+                response.close()
+
+        raw_data = b"".join(chunks)
 
         try:
             payload: Any = response.json()
@@ -169,6 +232,13 @@ class TsetmcClient:
                 "Unexpected BrsApi response: "
                 "each symbol record must be a JSON object."
             )
+
+        _report_progress(
+            progress_callback,
+            "json_parsed",
+            record_count=len(payload),
+            received_bytes=received_bytes,
+        )
 
         safe_params = {
             key: value
