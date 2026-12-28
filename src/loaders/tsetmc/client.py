@@ -196,9 +196,9 @@ class TsetmcClient:
         raw_data = b"".join(chunks)
 
         try:
-            payload: Any = response.json()
+            payload: Any = json.loads(raw_data)
 
-        except ValueError as exc:
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
 
             logger.exception(
                 "TSETMC returned invalid JSON response."

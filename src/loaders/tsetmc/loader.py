@@ -98,7 +98,7 @@ class TsetmcLoader:
             try:
                 snapshot_path = self.storage.save(snapshot)
 
-            except Exception:
+            except Exception as exc:
                 self.stats.storage_errors += 1
 
                 if progress_callback is not None:
@@ -112,6 +112,7 @@ class TsetmcLoader:
                 logger.exception(
                     "Failed to save TSETMC snapshot."
                 )
+                
                 raise
 
             if progress_callback is not None:
