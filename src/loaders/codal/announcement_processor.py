@@ -233,6 +233,9 @@ class AnnouncementProcessor:
             if self.api_client.stats:
                 self.api_client.stats.announcements_received += len(data)
 
+            if self.api_client.progress_reporter:
+                self.api_client.progress_reporter.refresh()
+
             if total_pages is None:
                 total_pages = int(
                     result.get("count_page") or 1

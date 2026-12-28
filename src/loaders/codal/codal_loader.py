@@ -9,6 +9,7 @@ from src.loaders.codal.announcement_processor import AnnouncementProcessor
 from src.loaders.codal.document_downloader import DocumentDownloader
 from src.loaders.codal.storage import CodalStorage
 from src.loaders.operation_stats import IngestionStats
+from src.loaders.progress_reporter import ProgressReporter
 
 
 logger = get_logger("codal")
@@ -24,8 +25,11 @@ class CodalLoader:
             logger=logger,
         )
 
+        self.progress_reporter = ProgressReporter()
+
         self.api_client = CodalAPIClient(
             stats=self.stats,
+            progress_reporter=self.progress_reporter,
         )
 
         self.processor = AnnouncementProcessor(
@@ -34,6 +38,7 @@ class CodalLoader:
 
         self.downloader = DocumentDownloader(
             stats=self.stats,
+            progress_reporter=self.progress_reporter,
         )
 
         self.storage = CodalStorage()
@@ -65,6 +70,12 @@ class CodalLoader:
             date_field=date_field,
         )
 
+        self.progress_reporter.start(
+            symbol=symbol,
+            document_types=document_types,
+            stats=self.stats,
+        )
+
         try:
 
             for document_type in document_types:
@@ -74,103 +85,115 @@ class CodalLoader:
                         f"Unknown document type: {document_type}"
                     )
 
-                config = CODAL_DOCUMENT_TYPES[document_type]
-
-                print(
-                    f"\nDownloading {document_type}: {symbol}"
+                self.progress_reporter.start_document_type(
+                    document_type
                 )
 
-                announcements = self.processor.fetch_all(
-                    symbol=symbol,
-                    document_title=config["title"],
-                    date_start=date_start,
-                    date_end=date_end,
-                    date_field=date_field,
-                )
+                try:
+                    
+                    config = CODAL_DOCUMENT_TYPES[document_type]
 
-                failed_count = 0
-
-                # Count only files downloaded during this document type.
-                downloaded_before = self.stats.files_downloaded
-
-                for announcement in announcements:
-
-                    try:
-
-                        self.storage.save_metadata(
-                            symbol=symbol,
-                            document_type=document_type,
-                            announcement=announcement,
-                        )
-
-                    except (OSError, ValueError):
-
-                        self.stats.storage_errors += 1
-                        failed_count += 1
-
-                        logger.exception(
-                            "Failed to save announcement metadata. "
-                            "Symbol: %s | Document type: %s | Tracing number: %s",
-                            symbol,
-                            document_type,
-                            announcement.get("tracing_no"),
-                        )
-
-                        continue
-
-                    # Snapshot error counters to distinguish
-                    # already-classified errors from processing errors.
-                    errors_before = (
-                        self.stats.download_errors,
-                        self.stats.storage_errors,
+                    announcements = self.processor.fetch_all(
+                        symbol=symbol,
+                        document_title=config["title"],
+                        date_start=date_start,
+                        date_end=date_end,
+                        date_field=date_field,
                     )
 
-                    try:
+                    total_files = 0
 
-                        self.downloader.download_announcement(
-                            announcement=announcement,
-                            storage=self.storage,
-                            symbol=symbol,
-                            document_type=document_type,
-                        )
+                    for announcement in announcements:
+                        if announcement.get("link_pdf") != None:
+                            total_files += 1
+                        if announcement.get("link_excel") != None:
+                            total_files += 1
 
-                    except Exception:
+                    self.progress_reporter.set_total_files(total_files)
 
-                        failed_count += 1
+                    failed_count = 0
 
-                        errors_after = (
+                    # Count only files downloaded during this document type.
+                    downloaded_before = self.stats.files_downloaded
+
+                    for announcement in announcements:
+
+                        try:
+
+                            self.storage.save_metadata(
+                                symbol=symbol,
+                                document_type=document_type,
+                                announcement=announcement,
+                            )
+
+                        except (OSError, ValueError):
+
+                            self.stats.storage_errors += 1
+                            failed_count += 1
+
+                            logger.exception(
+                                "Failed to save announcement metadata. "
+                                "Symbol: %s | Document type: %s | Tracing number: %s",
+                                symbol,
+                                document_type,
+                                announcement.get("tracing_no"),
+                            )
+
+                            continue
+
+                        # Snapshot error counters to distinguish
+                        # already-classified errors from processing errors.
+                        errors_before = (
                             self.stats.download_errors,
                             self.stats.storage_errors,
                         )
 
-                        if errors_after == errors_before:
-                            self.stats.processing_errors += 1
+                        try:
 
-                        logger.exception(
-                            "Announcement processing failed. "
-                            "Symbol: %s | Document type: %s | Tracing number: %s",
-                            symbol,
-                            document_type,
-                            announcement.get("tracing_no"),
-                        )
+                            self.downloader.download_announcement(
+                                announcement=announcement,
+                                storage=self.storage,
+                                symbol=symbol,
+                                document_type=document_type,
+                            )
 
-                downloaded_count = (
-                    self.stats.files_downloaded - downloaded_before
-                )
+                        except Exception:
 
-                total_failed_announcements += failed_count
+                            failed_count += 1
 
-                results[document_type] = {
-                    "announcement_count": len(announcements),
-                    "downloaded_files": downloaded_count,
-                    "failed_announcements": failed_count,
-                }
+                            errors_after = (
+                                self.stats.download_errors,
+                                self.stats.storage_errors,
+                            )
 
-                print(
-                    f"Announcements: {len(announcements)} | "
-                    f"Downloaded files: {downloaded_count} | "
-                    f"Failed: {failed_count}"
-                )
+                            if errors_after == errors_before:
+                                self.stats.processing_errors += 1
+
+                            logger.exception(
+                                "Announcement processing failed. "
+                                "Symbol: %s | Document type: %s | Tracing number: %s",
+                                symbol,
+                                document_type,
+                                announcement.get("tracing_no"),
+                            )
+
+                    downloaded_count = (
+                        self.stats.files_downloaded - downloaded_before
+                    )
+
+                    total_failed_announcements += failed_count
+
+                    results[document_type] = {
+                        "announcement_count": len(announcements),
+                        "downloaded_files": downloaded_count,
+                        "failed_announcements": failed_count,
+                    }
+
+                    # print("")
+
+                finally:
+
+                    self.progress_reporter.finish_document_type()
 
             has_errors = (
                 self.stats.api_errors > 0
@@ -189,6 +212,8 @@ class CodalLoader:
             return results
 
         finally:
+
+            self.progress_reporter.finish()
 
             self.stats.finish(
                 status=status,

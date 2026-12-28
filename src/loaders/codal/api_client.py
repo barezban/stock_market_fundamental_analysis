@@ -20,12 +20,13 @@ logger = get_logger("codal")
 
 class CodalAPIClient:
 
-    def __init__(self, stats=None):
+    def __init__(self, stats=None, progress_reporter=None):
 
         self.session = requests.Session()
         self.session.headers.update(REQUEST_HEADERS)
 
         self.stats = stats
+        self.progress_reporter = progress_reporter
 
     def get_announcements(
         self,
@@ -62,6 +63,9 @@ class CodalAPIClient:
                 if self.stats:
                     self.stats.api_requests_attempted += 1
 
+                if self.progress_reporter:
+                    self.progress_reporter.refresh()
+
                 response = self.session.get(
                     CODAL_API_BASE_URL,
                     params=params,
@@ -90,6 +94,9 @@ class CodalAPIClient:
 
                 if self.stats:
                     self.stats.api_requests_successful += 1
+
+                if self.progress_reporter:
+                    self.progress_reporter.refresh()
 
                 return result
 
@@ -165,6 +172,9 @@ class CodalAPIClient:
         if self.stats:
             self.stats.api_requests_failed += 1
             self.stats.api_errors += 1
+
+        if self.progress_reporter:
+            self.progress_reporter.refresh()
 
     def close(self):
         self.session.close()

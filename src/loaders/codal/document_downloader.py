@@ -25,10 +25,11 @@ class DocumentDownloader:
         "link_excel": "xlsx",
     }
 
-    def __init__(self, stats=None):
+    def __init__(self, stats=None, progress_reporter=None):
 
         self.session = requests.Session()
         self.stats = stats
+        self.progress_reporter = progress_reporter
 
         self.session.headers.update({
             "User-Agent": "iran_stock_ai/1.0"
@@ -78,6 +79,9 @@ class DocumentDownloader:
             if self.stats:
                 self.stats.file_download_attempts += 1
 
+            if self.progress_reporter:
+                self.progress_reporter.refresh()
+
             temp_path = output_path.with_name(
                 output_path.name + ".part"
             )
@@ -117,6 +121,9 @@ class DocumentDownloader:
                 if self.stats:
                     self.stats.files_downloaded += 1
 
+                if self.progress_reporter:
+                    self.progress_reporter.refresh()
+
                 return output_path
 
             except requests.RequestException:
@@ -124,6 +131,9 @@ class DocumentDownloader:
                 if self.stats:
                     self.stats.file_download_failures += 1
                     self.stats.download_errors += 1
+
+                if self.progress_reporter:
+                    self.progress_reporter.refresh()
 
                 self._cleanup_temp_file(temp_path)
 
@@ -139,6 +149,9 @@ class DocumentDownloader:
                     self.stats.file_download_failures += 1
                     self.stats.storage_errors += 1
 
+                if self.progress_reporter:
+                    self.progress_reporter.refresh()
+
                 self._cleanup_temp_file(temp_path)
 
                 if attempt == MAX_RETRIES - 1:
@@ -152,6 +165,9 @@ class DocumentDownloader:
                 if self.stats:
                     self.stats.file_download_failures += 1
                     self.stats.download_errors += 1
+
+                if self.progress_reporter:
+                    self.progress_reporter.refresh()
 
                 self._cleanup_temp_file(temp_path)
 
